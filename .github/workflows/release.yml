@@ -1,8 +1,10 @@
 name: release
 
 on:
+  workflow_dispatch:
   push:
-    branches: [main]
+    tags:
+      - 'v*'
 
 permissions:
   contents: read
@@ -20,6 +22,10 @@ jobs:
         with:
           ref: ${{ github.sha }}
 
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.6.0
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -34,9 +40,6 @@ jobs:
             libudev-dev
 
       - uses: dtolnay/rust-toolchain@stable
-
-      - name: Enable pnpm
-        run: corepack enable
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -59,15 +62,16 @@ jobs:
         with:
           ref: ${{ github.sha }}
 
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.6.0
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: pnpm
 
       - uses: dtolnay/rust-toolchain@stable
-
-      - name: Enable pnpm
-        run: corepack enable
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -90,6 +94,10 @@ jobs:
         with:
           ref: ${{ github.sha }}
 
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.6.0
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -98,9 +106,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-darwin
-
-      - name: Enable pnpm
-        run: corepack enable
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -151,10 +156,17 @@ jobs:
             exit 1
           fi
 
-          TAG="v$TAURI_VERSION"
+          TAG="$GITHUB_REF_NAME"
 
-          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1; then
-            echo "::error::El tag $TAG ya existe. Incrementa la versión antes de promocionar."
+          if [[ "$GITHUB_REF_TYPE" != "tag" ]]; then
+            echo "::error::Ejecuta este workflow seleccionando un tag v* como referencia."
+            exit 1
+          fi
+
+          EXPECTED_TAG="v$TAURI_VERSION"
+
+          if [[ "$TAG" != "$EXPECTED_TAG" ]]; then
+            echo "::error::El tag $TAG no coincide con la versión esperada $EXPECTED_TAG."
             exit 1
           fi
 
@@ -196,6 +208,5 @@ jobs:
 
           gh release create "$TAG" assets/* \
             --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" \
             --title "AnimaBooter $TAG" \
             --generate-notes
