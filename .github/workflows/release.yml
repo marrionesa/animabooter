@@ -1,47 +1,201 @@
-# Prepared but INERT: release artifacts are only built if the repository is
-# published and a v* tag is pushed manually by the owner. There is no
-# publishing step here — artifacts stay as workflow uploads.
-
 name: release
 
 on:
-  workflow_dispatch:
   push:
-    tags: ["v*"]
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-release
+  cancel-in-progress: false
 
 jobs:
-  build:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
-          - os: macos-latest
-            target: aarch64-apple-darwin
-    runs-on: ${{ matrix.os }}
+  linux:
+    name: linux
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Linux system dependencies
-        if: matrix.os == 'ubuntu-latest'
+        with:
+          ref: ${{ github.sha }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install system dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libudev-dev
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            libudev-dev
+
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.target }}
+
       - name: Enable pnpm
         run: corepack enable
-      - name: Build bundles
-        run: |
-          pnpm install --frozen-lockfile
-          pnpm tauri build --target ${{ matrix.target }}
-      - name: Upload artifacts
-        uses: actions/upload-artifact@v4
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build Linux
+        run: pnpm tauri build --target x86_64-unknown-linux-gnu
+
+      - uses: actions/upload-artifact@v4
         with:
-          name: animabooter-${{ matrix.target }}
-          path: |
-            src-tauri/target/${{ matrix.target }}/release/bundle/**/*
-          retention-days: 14
+          name: animabooter-linux
+          path: src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/**/*
+          if-no-files-found: error
+          retention-days: 7
+
+  windows:
+    name: windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Enable pnpm
+        run: corepack enable
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build Windows
+        run: pnpm tauri build --target x86_64-pc-windows-msvc
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: animabooter-windows
+          path: src-tauri/target/x86_64-pc-windows-msvc/release/bundle/**/*
+          if-no-files-found: error
+          retention-days: 7
+
+  macos:
+    name: macos
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+
+      - name: Enable pnpm
+        run: corepack enable
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build macOS
+        run: pnpm tauri build --target aarch64-apple-darwin
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: animabooter-macos
+          path: src-tauri/target/aarch64-apple-darwin/release/bundle/**/*
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: publish
+    runs-on: ubuntu-latest
+    needs: [linux, windows, macos]
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-upload
+
+      - name: Validate release version
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          TAURI_VERSION=$(jq -r '.version' src-tauri/tauri.conf.json)
+          PACKAGE_VERSION=$(jq -r '.version' package.json)
+          CARGO_VERSION=$(python3 -c \
+            'import tomllib; print(tomllib.load(open("src-tauri/Cargo.toml","rb"))["package"]["version"])')
+
+          echo "Tauri:   $TAURI_VERSION"
+          echo "Package: $PACKAGE_VERSION"
+          echo "Cargo:   $CARGO_VERSION"
+
+          if [[ "$TAURI_VERSION" != "$PACKAGE_VERSION" || "$TAURI_VERSION" != "$CARGO_VERSION" ]]; then
+            echo "::error::Versiones desincronizadas."
+            exit 1
+          fi
+
+          TAG="v$TAURI_VERSION"
+
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1; then
+            echo "::error::El tag $TAG ya existe. Incrementa la versión antes de promocionar."
+            exit 1
+          fi
+
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Collect installers
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p assets
+
+          find release-upload -type f \
+            \( -name '*.deb' \
+            -o -name '*.rpm' \
+            -o -name '*.AppImage' \
+            -o -name '*.AppImage.tar.gz' \
+            -o -name '*.msi' \
+            -o -name '*.exe' \
+            -o -name '*.dmg' \) \
+            -print0 |
+          while IFS= read -r -d '' file; do
+            platform=$(basename "$(dirname "$file")")
+            cp "$file" "assets/${platform}_$(basename "$file")"
+          done
+
+          if [ -z "$(find assets -type f -print -quit)" ]; then
+            echo "::error::No se han encontrado instaladores."
+            exit 1
+          fi
+
+          ls -lah assets
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+
+          gh release create "$TAG" assets/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "AnimaBooter $TAG" \
+            --generate-notes
