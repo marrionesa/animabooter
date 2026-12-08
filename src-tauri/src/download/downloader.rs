@@ -83,20 +83,17 @@ pub trait DownloadEvents: Send + Sync {
 const UBUNTU_INDEX: &str = "https://releases.ubuntu.com/noble/SHA256SUMS";
 const UBUNTU_BASE: &str = "https://releases.ubuntu.com/noble/";
 
-const XUBUNTU_INDEX: &str =
-    "https://cdimage.ubuntu.com/xubuntu/releases/24.04/release/SHA256SUMS";
+const XUBUNTU_INDEX: &str = "https://cdimage.ubuntu.com/xubuntu/releases/24.04/release/SHA256SUMS";
 const XUBUNTU_BASE: &str = "https://cdimage.ubuntu.com/xubuntu/releases/24.04/release/";
 
-const LUBUNTU_INDEX: &str =
-    "https://cdimage.ubuntu.com/lubuntu/releases/24.04/release/SHA256SUMS";
+const LUBUNTU_INDEX: &str = "https://cdimage.ubuntu.com/lubuntu/releases/24.04/release/SHA256SUMS";
 const LUBUNTU_BASE: &str = "https://cdimage.ubuntu.com/lubuntu/releases/24.04/release/";
 
 const UBUNTU_MATE_INDEX: &str =
     "https://cdimage.ubuntu.com/ubuntu-mate/releases/24.04/release/SHA256SUMS";
 const UBUNTU_MATE_BASE: &str = "https://cdimage.ubuntu.com/ubuntu-mate/releases/24.04/release/";
 
-const DEBIAN_INDEX: &str =
-    "https://cdimage.debian.org/debian-cd/current/amd64/iso-cd/SHA256SUMS";
+const DEBIAN_INDEX: &str = "https://cdimage.debian.org/debian-cd/current/amd64/iso-cd/SHA256SUMS";
 const DEBIAN_BASE: &str = "https://cdimage.debian.org/debian-cd/current/amd64/iso-cd/";
 
 const FEDORA_RELEASES_JSON: &str = "https://fedoraproject.org/releases.json";
@@ -136,7 +133,12 @@ pub async fn resolve_iso(os_id: &str) -> Result<ResolvedIso, AppError> {
         }
         "ubuntu-mate" => {
             let text = fetch_text(&client, UBUNTU_MATE_INDEX).await?;
-            resolve_from_sha256sums(&text, "ubuntu-mate-", "-desktop-amd64.iso", UBUNTU_MATE_BASE)?
+            resolve_from_sha256sums(
+                &text,
+                "ubuntu-mate-",
+                "-desktop-amd64.iso",
+                UBUNTU_MATE_BASE,
+            )?
         }
         "debian" => {
             let text = fetch_text(&client, DEBIAN_INDEX).await?;
@@ -149,9 +151,11 @@ pub async fn resolve_iso(os_id: &str) -> Result<ResolvedIso, AppError> {
             let (sha, _) = entries
                 .iter()
                 .find(|(_, name)| name == ARCH_NAME)
-                .ok_or_else(|| AppError::config(format!(
+                .ok_or_else(|| {
+                    AppError::config(format!(
                     "official Arch index did not list {ARCH_NAME} — the layout may have changed"
-                )))?;
+                ))
+                })?;
             ResolvedIso {
                 url: format!("{ARCH_BASE}{ARCH_NAME}"),
                 sha256: sha.clone(),
@@ -186,10 +190,7 @@ fn resolve_from_sha256sums(
     let mut best: Option<(Vec<u64>, String, String)> = None; // (version, hash, name)
     for (hash, name) in &entries {
         if let Some(version) = version_key(name, prefix, suffix) {
-            let is_newer = best
-                .as_ref()
-                .map(|(v, _, _)| version > *v)
-                .unwrap_or(true);
+            let is_newer = best.as_ref().map(|(v, _, _)| version > *v).unwrap_or(true);
             if is_newer {
                 best = Some((version, hash.clone(), name.clone()));
             }
@@ -253,7 +254,9 @@ fn resolve_fedora(json: &str) -> Result<ResolvedIso, AppError> {
 
     let mut best: Option<(u64, String, String, String)> = None; // (version, url, sha, name)
     for item in array {
-        let Some(obj) = item.as_object() else { continue };
+        let Some(obj) = item.as_object() else {
+            continue;
+        };
         let arch = obj.get("arch").and_then(|v| v.as_str()).unwrap_or("");
         let variant = obj.get("variant").and_then(|v| v.as_str()).unwrap_or("");
         let subvariant = obj.get("subvariant").and_then(|v| v.as_str()).unwrap_or("");
@@ -315,11 +318,12 @@ pub async fn run_download(
     cancel: CancelToken,
     events: Arc<dyn DownloadEvents>,
 ) -> Result<DownloadOutcome, AppError> {
-    std::fs::create_dir_all(cache_dir).map_err(|e| {
-        AppError::Io {
-            message: format!("cannot create download directory {}: {e}", cache_dir.display()),
-            hint: Some("Check disk space and folder permissions.".to_string()),
-        }
+    std::fs::create_dir_all(cache_dir).map_err(|e| AppError::Io {
+        message: format!(
+            "cannot create download directory {}: {e}",
+            cache_dir.display()
+        ),
+        hint: Some("Check disk space and folder permissions.".to_string()),
     })?;
 
     // 1. Resolve against the official index.
@@ -349,13 +353,16 @@ pub async fn run_download(
             let size = std::fs::metadata(&final_path).map(|m| m.len()).unwrap_or(0);
             events.log("cached copy is valid — no download needed ✓".to_string());
             events.status("done");
-            emit_progress(&*events, &DownloadProgress {
-                downloaded: size,
-                total: Some(size),
-                speed_mbs: 0.0,
-                eta_secs: Some(0.0),
-                percent: Some(100.0),
-            });
+            emit_progress(
+                &*events,
+                &DownloadProgress {
+                    downloaded: size,
+                    total: Some(size),
+                    speed_mbs: 0.0,
+                    eta_secs: Some(0.0),
+                    percent: Some(100.0),
+                },
+            );
             return Ok(DownloadOutcome {
                 path: final_path.to_string_lossy().into_owned(),
                 name: resolved.name,
@@ -428,7 +435,11 @@ pub async fn run_download(
         let chunk = tokio::time::timeout(CHUNK_TIMEOUT, response.chunk())
             .await
             .map_err(|_| AppError::Io {
-                message: format!("connection stalled for over {} s: {}", CHUNK_TIMEOUT.as_secs(), resolved.url),
+                message: format!(
+                    "connection stalled for over {} s: {}",
+                    CHUNK_TIMEOUT.as_secs(),
+                    resolved.url
+                ),
                 hint: Some("The mirror stopped sending data. Retry the download.".to_string()),
             })?
             .map_err(|e| network_error(&resolved.url, &e))?;
@@ -525,10 +536,7 @@ async fn fetch_text(client: &reqwest::Client, url: &str) -> Result<String, AppEr
             ),
         });
     }
-    let bytes = response
-        .bytes()
-        .await
-        .map_err(|e| network_error(url, &e))?;
+    let bytes = response.bytes().await.map_err(|e| network_error(url, &e))?;
     if bytes.len() > INDEX_MAX_BYTES {
         return Err(AppError::config(format!(
             "official index at {url} is unexpectedly large"
