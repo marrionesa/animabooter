@@ -8,9 +8,37 @@ added as changes are made, not reconstructed afterwards.
 
 ## [Unreleased]
 
+### Added
+
 ### Changed
 
 ### Fixed
+
+## [0.2.0] - 2026-12-08
+
+### Added
+
+- Operating system selection interface (`OsPicker`) for selecting the target operating system.
+- Native Rust download module with dedicated Tauri commands.
+- Download-related IPC integration, shared types and reactive application state.
+- New download functionality integrated into the application interface.
+
+### Changed
+
+- Updated the application interface and Dropzone component to support the new functionality.
+- Updated English and Spanish translations.
+- Refreshed the official AnimaBooter branding and platform-specific application icons.
+- Improved project documentation with updated README content, screenshots, hero banner and showcase assets.
+- Reworked CI workflows to separate development validation from production release publishing.
+- Standardized pnpm setup across Linux, Windows and macOS CI runners.
+- Updated the Rust dependency lockfile and synchronized application versions.
+
+### Fixed
+
+- Corrected release version validation to ensure the Git tag matches the application version.
+- Restricted production release publishing to version tags (`v*`) instead of ordinary pushes to `main`.
+- Added support for manually dispatching the release workflow using a version tag.
+- Improved release asset handling and publishing configuration.
 
 ## [0.1.0] - 2026-09-25
 
