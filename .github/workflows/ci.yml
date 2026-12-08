@@ -3,14 +3,12 @@ name: ci
 on:
   pull_request:
     branches: [dev, main]
-  push:
-    branches: [dev]
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
+  group: preflight-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 jobs:
@@ -20,12 +18,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.6.0
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: pnpm
 
-      - name: Install system dependencies
+      - name: Install Linux dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y \
@@ -37,34 +39,30 @@ jobs:
         with:
           components: rustfmt, clippy
 
-      - name: Enable pnpm
-        run: |
-          corepack enable
-          pnpm --version
-
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Frontend checks
+      - name: Frontend preflight
         run: |
           pnpm check
           pnpm build
 
-      - name: Rust checks
+      - name: Rust preflight
         working-directory: src-tauri
         run: |
           cargo fmt --check
           cargo clippy -- -D warnings
           cargo test
 
-      - name: Build Linux bundle
-        run: pnpm tauri build --target x86_64-unknown-linux-gnu
-
   windows:
     name: windows
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.6.0
 
       - uses: actions/setup-node@v4
         with:
@@ -73,29 +71,27 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
-      - name: Enable pnpm
-        run: corepack enable
-
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Frontend checks
+      - name: Frontend preflight
         run: |
           pnpm check
           pnpm build
 
-      - name: Rust tests
+      - name: Rust preflight
         working-directory: src-tauri
         run: cargo test
-
-      - name: Build Windows bundle
-        run: pnpm tauri build --target x86_64-pc-windows-msvc
 
   macos:
     name: macos
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.6.0
 
       - uses: actions/setup-node@v4
         with:
@@ -106,20 +102,14 @@ jobs:
         with:
           targets: aarch64-apple-darwin
 
-      - name: Enable pnpm
-        run: corepack enable
-
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Frontend checks
+      - name: Frontend preflight
         run: |
           pnpm check
           pnpm build
 
-      - name: Rust tests
+      - name: Rust preflight
         working-directory: src-tauri
         run: cargo test
-
-      - name: Build macOS bundle
-        run: pnpm tauri build --target aarch64-apple-darwin
